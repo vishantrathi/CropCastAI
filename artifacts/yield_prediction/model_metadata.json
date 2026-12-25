@@ -1,0 +1,196 @@
+{
+  "model_version": "yield_v1.1.0",
+  "selected_model": "Hybrid Log-Trend + RandomForest",
+  "selection_criterion": "lowest cv_rmse_mean (4 expanding-year CV folds, 1993-2012)",
+  "best_params": {
+    "max_depth": 3,
+    "min_samples_leaf": 8
+  },
+  "target": "yield_kg_per_ha",
+  "features": [
+    "district",
+    "year",
+    "area_1000_ha",
+    "rabi_temp_mean_c",
+    "rabi_temp_max_mean_c",
+    "rabi_temp_min_mean_c",
+    "rabi_precip_total_mm",
+    "rabi_humidity_mean_pct",
+    "rabi_rainy_days",
+    "rabi_heavy_rain_days",
+    "feb_mar_temp_max_mean_c",
+    "feb_mar_precip_total_mm",
+    "mar_heat_days_gt35",
+    "dec_jan_cold_days_lt4"
+  ],
+  "categorical_features": [
+    "district"
+  ],
+  "numeric_features": [
+    "year",
+    "area_1000_ha",
+    "rabi_temp_mean_c",
+    "rabi_temp_max_mean_c",
+    "rabi_temp_min_mean_c",
+    "rabi_precip_total_mm",
+    "rabi_humidity_mean_pct",
+    "rabi_rainy_days",
+    "rabi_heavy_rain_days",
+    "feb_mar_temp_max_mean_c",
+    "feb_mar_precip_total_mm",
+    "mar_heat_days_gt35",
+    "dec_jan_cold_days_lt4"
+  ],
+  "valid_districts": [
+    "Ambala",
+    "Gurgaon",
+    "Hissar",
+    "Jind",
+    "Karnal",
+    "Mahendragarh / Narnaul",
+    "Rohtak"
+  ],
+  "dataset_file": "datasets/processed/haryana_wheat_yield_with_weather.csv",
+  "dataset_rows_total": 259,
+  "dataset_year_range": [
+    1981,
+    2017
+  ],
+  "eval_train_years": [
+    1981,
+    2012
+  ],
+  "eval_test_years": [
+    2013,
+    2017
+  ],
+  "cv_metrics": {
+    "cv_mae_mean": 253.3958,
+    "cv_rmse_mean": 315.5304,
+    "cv_r2_mean": 0.0238,
+    "cv_oof_mae": 253.3958,
+    "cv_oof_rmse": 320.9646,
+    "cv_oof_r2": 0.5134
+  },
+  "test_metrics_2013_2017": {
+    "test_mae": 307.3325,
+    "test_rmse": 400.2833,
+    "test_r2": 0.1646
+  },
+  "sensitivity_1989_cv_rmse": {
+    "with_1989": 315.5304,
+    "without_1989": 321.4862
+  },
+  "training_ranges": {
+    "year": {
+      "min": 1981.0,
+      "max": 2017.0,
+      "mean": 1999.0,
+      "std": 10.6978,
+      "p05": 1982.0,
+      "p95": 2016.0
+    },
+    "area_1000_ha": {
+      "min": 71.1,
+      "max": 879.49,
+      "mean": 309.5751,
+      "std": 189.1893,
+      "p05": 98.795,
+      "p95": 729.253
+    },
+    "rabi_temp_mean_c": {
+      "min": 16.669,
+      "max": 21.577,
+      "mean": 19.7052,
+      "std": 0.8839,
+      "p05": 18.1673,
+      "p95": 20.9933
+    },
+    "rabi_temp_max_mean_c": {
+      "min": 24.121,
+      "max": 30.79,
+      "mean": 28.6089,
+      "std": 1.2259,
+      "p05": 26.3571,
+      "p95": 30.1563
+    },
+    "rabi_temp_min_mean_c": {
+      "min": 10.798,
+      "max": 14.532,
+      "mean": 12.6015,
+      "std": 0.7183,
+      "p05": 11.4569,
+      "p95": 13.7533
+    },
+    "rabi_precip_total_mm": {
+      "min": 10.31,
+      "max": 631.12,
+      "mean": 87.7211,
+      "std": 69.369,
+      "p05": 26.542,
+      "p95": 206.898
+    },
+    "rabi_humidity_mean_pct": {
+      "min": 21.838,
+      "max": 51.107,
+      "mean": 33.7619,
+      "std": 6.4466,
+      "p05": 24.4623,
+      "p95": 45.1051
+    },
+    "rabi_rainy_days": {
+      "min": 0.0,
+      "max": 35.0,
+      "mean": 8.3861,
+      "std": 5.114,
+      "p05": 2.0,
+      "p95": 17.0
+    },
+    "rabi_heavy_rain_days": {
+      "min": 0.0,
+      "max": 13.0,
+      "mean": 1.166,
+      "std": 1.56,
+      "p05": 0.0,
+      "p95": 3.1
+    },
+    "feb_mar_temp_max_mean_c": {
+      "min": 22.659,
+      "max": 32.586,
+      "mean": 29.0792,
+      "std": 1.7933,
+      "p05": 26.0694,
+      "p95": 31.8145
+    },
+    "feb_mar_precip_total_mm": {
+      "min": 0.19,
+      "max": 213.79,
+      "mean": 39.5137,
+      "std": 36.3089,
+      "p05": 2.045,
+      "p95": 111.599
+    },
+    "mar_heat_days_gt35": {
+      "min": 0.0,
+      "max": 22.0,
+      "mean": 7.0116,
+      "std": 6.0081,
+      "p05": 0.0,
+      "p95": 19.0
+    },
+    "dec_jan_cold_days_lt4": {
+      "min": 0.0,
+      "max": 19.0,
+      "mean": 4.2317,
+      "std": 4.2381,
+      "p05": 0.0,
+      "p95": 12.0
+    }
+  },
+  "limitations": [
+    "Historical ICRISAT yield observations end at agricultural year 2017-18 (labeled 2017).",
+    "Soil pH/NPK and district fertilizer series are omitted due to lack of aligned 1981-2017 data.",
+    "Predictions are decision-support estimates, not guaranteed agricultural outcomes.",
+    "Trend extrapolation beyond 2017 assumes historical secular yield growth continues linearly."
+  ]
+}

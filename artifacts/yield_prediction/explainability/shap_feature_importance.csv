@@ -1,0 +1,13 @@
+feature,mean_abs_shap_kg_ha,rf_impurity_importance
+feb_mar_precip_total_mm,77.0446,0.3287
+feb_mar_temp_max_mean_c,46.1966,0.2106
+rabi_precip_total_mm,22.1787,0.1582
+rabi_temp_min_mean_c,13.0273,0.0755
+mar_heat_days_gt35,11.9845,0.0677
+rabi_humidity_mean_pct,7.5166,0.0357
+rabi_rainy_days,6.0359,0.0549
+dec_jan_cold_days_lt4,3.0785,0.0258
+rabi_temp_mean_c,2.2239,0.0129
+rabi_heavy_rain_days,1.9748,0.0084
+rabi_temp_max_mean_c,1.4448,0.0088
+area_1000_ha,0.865,0.0127
