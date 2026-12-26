@@ -1,0 +1,19 @@
+stages:
+  price_real:
+    cmd: python -m ml.price_prediction.train_real
+    deps:
+      - ml/price_prediction/train_real.py
+      - ml/price_prediction/train.py
+      - datasets/raw/haryana_wheat_prices_ceda.csv
+      - backend/requirements.txt
+    outs:
+      - artifacts/price_prediction/real_experiment.json
+      - artifacts/price_prediction/real_models.joblib
+  price_archive:
+    cmd: python -m ml.price_prediction.audit_archive
+    deps:
+      - ml/price_prediction/audit_archive.py
+      - ml/price_prediction/train.py
+      - datasets/raw/haryana_wheat_prices_ceda.csv
+    outs:
+      - artifacts/price_prediction/archive.json

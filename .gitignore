@@ -1,4 +1,13 @@
 venv/
+.venv/
+frontend/node_modules/
+frontend/dist/
+artifacts/price_prediction/
+artifacts/weather/
+datasets/processed/knowledge.json
+mlruns/
+mlartifacts/
+mlflow.db
 __pycache__/
 *.pyc
 .env
