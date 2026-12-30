@@ -8,17 +8,22 @@ export function Yield({ catalog, district, setDistrict }) {
   const [area, setArea] = useState('');
   const [weather, setWeather] = useState({});
   const [state, run] = useAction();
+  const [explanationState, explain] = useAction();
+  const [explanationInput, setExplanationInput] = useState(null);
+  const explanation = useApi('/models/explainability');
   const result = state.data;
   return <>
     <Heading title="Crop yield prediction" description="Estimate district-level yield for Rabi wheat in Haryana." />
     <div className="two-col">
       <Card title="Yield inputs" subtitle="Choose an archived year or enter a full-season scenario.">
-        <form onSubmit={(event) => {
+        <form onSubmit={async (event) => {
           event.preventDefault();
-          run('/yield', { district, year: Number(year), ...(advanced ? {
+          const inputs = { district, year: Number(year), ...(advanced ? {
             district_area_ha: Number(area),
             weather: Object.fromEntries(Object.entries(weather).map(([key, value]) => [key, Number(value)])),
-          } : {}) });
+          } : {}) };
+          const prediction = await run('/yield', inputs);
+          setExplanationInput(prediction ? inputs : null);
         }}>
           <div className="form-grid"><Select label="District" value={district} onChange={setDistrict} options={catalog.districts} />
             <Num label="Agricultural start year" value={year} onChange={setYear} min={1981} max={advanced ? 2100 : 2017} step={1} /></div>
@@ -36,9 +41,31 @@ export function Yield({ catalog, district, setDistrict }) {
           {result.observed_t_ha != null && <p>Archived actual: {number.format(result.observed_t_ha)} t/ha</p>}
           <p className="notice">{result.note}</p>
           {result.out_of_range.length > 0 && <p className="notice">Outside historical ranges: {result.out_of_range.join(', ')}.</p>}
+          <button type="button" className="secondary" disabled={!explanationInput || explanationState.loading}
+            onClick={() => explain('/models/explainability/local', explanationInput)}>Explain this estimate</button>
         </> : !state.loading && !state.error && <p className="notice">Enter inputs to see the estimate.</p>}
       </Card>
     </div>
+    <Card title="Prediction explanation" subtitle="Local Shapley contributions for the fitted residual forest; trend is shown separately.">
+      <Status state={explanationState} />
+      {explanationState.data && <>
+        <p>Model baseline: {number.format(explanationState.data.baseline_yield_kg_ha)} kg/ha ·
+          trend component: {number.format(explanationState.data.trend_component_kg_ha)} kg/ha ·
+          additivity residual: {number.format(explanationState.data.reconciliation_error_kg_ha)} kg/ha.</p>
+        <Table headers={['Feature', 'Local Shapley contribution (kg/ha)']}
+          rows={explanationState.data.features.map((item) =>
+            [item.feature.replaceAll('_', ' '), number.format(item.shap_value_kg_ha)])} />
+        <p className="notice">{explanationState.data.method} · {explanationState.data.permutations} permutations ·
+          {explanationState.data.background_rows} training-period background rows.</p>
+      </>}
+    </Card>
+    <Card title="Global yield model explanation"
+      subtitle="Mean absolute SHAP contribution in the model's residual stage; this is not specific to the selected prediction.">
+      <Status state={explanation} />
+      {explanation.data && <Table headers={['Feature', 'Mean |SHAP| (kg/ha)', 'RF impurity importance']}
+        rows={explanation.data.features.map((item) =>
+          [item.feature.replaceAll('_', ' '), number.format(item.mean_abs_shap_kg_ha), number.format(item.rf_impurity_importance)])} />}
+    </Card>
   </>;
 }
 

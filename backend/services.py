@@ -5,6 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import joblib
 import numpy as np
@@ -96,7 +97,18 @@ class YieldInputs(Inputs):
         return self
 
 
-def estimate_yield(request: YieldInputs) -> dict:
+class PriceForecastInputs(Inputs):
+    market_id: str = Field(min_length=1, max_length=300)
+    horizon: Literal[7, 15, 30]
+
+
+class IntegratedForecastInputs(Inputs):
+    district: str = Field(min_length=1, max_length=120)
+    market_id: str = Field(min_length=1, max_length=300)
+    horizon: Literal[7, 15, 30]
+
+
+def yield_model_frame(request: YieldInputs) -> tuple[pd.DataFrame, pd.DataFrame]:
     if request.district not in METADATA["valid_districts"]:
         raise HTTPException(422, "The model supports only the listed Haryana districts")
     rows = historical_yields().query("district == @request.district and year == @request.year")
@@ -108,9 +120,15 @@ def estimate_yield(request: YieldInputs) -> dict:
     if request.district_area_ha is not None:
         frame["area_1000_ha"] = request.district_area_ha / 1000
     frame.update({"district": request.district, "year": request.year})
-    value = max(0.0, float(yield_model().predict(pd.DataFrame([frame])[METADATA["features"]])[0]))
+    return pd.DataFrame([frame])[METADATA["features"]], rows
+
+
+def estimate_yield(request: YieldInputs) -> dict:
+    frame, rows = yield_model_frame(request)
+    value = max(0.0, float(yield_model().predict(frame)[0]))
+    row = frame.iloc[0]
     flagged = [field for field, bounds in METADATA["training_ranges"].items()
-               if not bounds["min"] <= frame[field] <= bounds["max"]]
+               if not bounds["min"] <= row[field] <= bounds["max"]]
     return {
         "district": request.district, "year": request.year, "crop": "Wheat", "season": "Rabi",
         "yield_t_ha": round(value / 1000, 3),
@@ -118,6 +136,223 @@ def estimate_yield(request: YieldInputs) -> dict:
         "source_mode": "historical" if request.weather is None and request.district_area_ha is None else "scenario",
         "model_version": METADATA["model_version"], "out_of_range": flagged,
         "note": "District-level estimate using full-season weather. Historical predictions are replays.",
+    }
+
+
+def local_yield_explainability(request: YieldInputs) -> dict:
+    frame, _ = yield_model_frame(request)
+    model = yield_model()
+    residual_columns = list(model.residual_cols)
+    train_end = METADATA["eval_train_years"][1]
+    background = historical_yields().loc[
+        historical_yields().year <= train_end, residual_columns
+    ].dropna()
+    if background.empty:
+        raise HTTPException(503, "No training-period background is available for local explanation")
+    background = background.sample(n=min(16, len(background)), random_state=42)
+
+    instance = frame[residual_columns].iloc[0].to_numpy(dtype=float)
+    background_values = background.to_numpy(dtype=float)
+    feature_count = len(residual_columns)
+    permutation_count = 32
+    rng = np.random.default_rng(42)
+    permutations = [rng.permutation(feature_count) for _ in range(permutation_count)]
+    contributions = np.zeros(feature_count, dtype=float)
+    residual_baselines = model.residual_model_.predict(background)
+
+    for background_row in background_values:
+        paths = np.broadcast_to(background_row, (permutation_count, feature_count + 1, feature_count)).copy()
+        for permutation_index, order in enumerate(permutations):
+            for step, feature_index in enumerate(order):
+                paths[permutation_index, step + 1] = paths[permutation_index, step]
+                paths[permutation_index, step + 1, feature_index] = instance[feature_index]
+        path_predictions = model.residual_model_.predict(
+            pd.DataFrame(paths.reshape(-1, feature_count), columns=residual_columns)
+        ).reshape(permutation_count, feature_count + 1)
+        for permutation_index, order in enumerate(permutations):
+            for step, feature_index in enumerate(order):
+                contributions[feature_index] += (
+                    path_predictions[permutation_index, step + 1]
+                    - path_predictions[permutation_index, step]
+                )
+
+    contributions /= len(background_values) * permutation_count
+    trend = float(model.trend_model_.predict(frame[list(model.trend_cols)])[0])
+    prediction = float(model.predict(frame)[0])
+    baseline = trend + float(np.mean(residual_baselines))
+    return {
+        "district": request.district,
+        "year": request.year,
+        "model_version": METADATA["model_version"],
+        "method": "Interventional Monte Carlo Shapley approximation",
+        "scope": "Residual Random Forest contribution; the trend component is shown separately.",
+        "permutations": permutation_count,
+        "background_rows": len(background_values),
+        "trend_component_kg_ha": round(trend, 4),
+        "baseline_yield_kg_ha": round(baseline, 4),
+        "model_prediction_kg_ha": round(prediction, 4),
+        "reconciliation_error_kg_ha": round(
+            prediction - baseline - float(contributions.sum()), 8
+        ),
+        "features": [{
+            "feature": feature,
+            "shap_value_kg_ha": round(float(contributions[index]), 4),
+        } for index, feature in enumerate(residual_columns)],
+    }
+
+
+def forecast_price(request: PriceForecastInputs) -> dict:
+    snapshot = price_snapshot()
+    if snapshot["source_mode"] == "unavailable":
+        raise HTTPException(503, "No validated historical price forecast snapshot is available")
+
+    market = next((item for item in snapshot["markets"] if item["id"] == request.market_id), None)
+    if market is None:
+        raise HTTPException(404, "Market series unavailable")
+    forecast = next((item for item in market.get("forecasts", [])
+                     if item["horizon"] == request.horizon), None)
+    if forecast is None:
+        raise HTTPException(503, "No validated forecast is available for this market and horizon")
+
+    history = market.get("history", [])
+    if not history:
+        raise HTTPException(503, "The market forecast has no observed price history")
+    evaluation = next((item for item in snapshot.get("evaluation", [])
+                       if item["horizon"] == request.horizon
+                       and item["model"] == forecast.get("model")
+                       and item.get("selected")), None)
+    return {
+        "market": market["name"],
+        "district": market["district"],
+        "commodity": market["crop"],
+        "variety": market["variety"],
+        "latest_observed_modal_price": history[-1]["price"],
+        "last_observation_date": market["last_report"],
+        "forecast_horizon_days": request.horizon,
+        "forecast_values": [{
+            "date": forecast["date"],
+            "price_inr_per_quintal": forecast["price"],
+            "low_inr_per_quintal": forecast["low"],
+            "high_inr_per_quintal": forecast["high"],
+        }],
+        "model_name": forecast.get("model"),
+        "model_version": snapshot.get("model_version"),
+        "evaluation_metrics": None if evaluation is None else {
+            key: evaluation[key] for key in ("n", "mae", "rmse", "smape_pct", "wape_pct", "coverage_pct")
+            if key in evaluation
+        },
+        "data_coverage": {
+            "observations": market.get("observation_count", len(history)),
+            "start": market.get("coverage_start", history[0]["date"]),
+            "end": market["last_report"],
+            "source_as_of": snapshot["as_of"],
+        },
+        "source_mode": snapshot["source_mode"],
+        "source": snapshot.get("source"),
+        "unit": snapshot.get("unit"),
+        "limitations": [
+            "Forecast targets an exact calendar date; missing market reports are not interpolated.",
+            "Historical holdout metrics describe the archived test period, not guaranteed future accuracy.",
+        ],
+    }
+
+
+def integrated_forecast(request: IntegratedForecastInputs) -> dict:
+    if request.district not in METADATA["valid_districts"]:
+        raise HTTPException(422, "The model supports only the listed Haryana districts")
+    snapshot = price_snapshot()
+    experiment_path = PRICE_FILE.with_name("integrated_experiment.json")
+    if snapshot["source_mode"] == "unavailable":
+        raise HTTPException(
+            503,
+            "Integrated forecast unavailable: the validated CEDA/AGMARKNET price snapshot is missing.",
+        )
+    market = next((item for item in snapshot["markets"] if item["id"] == request.market_id), None)
+    if market is None:
+        raise HTTPException(404, "Market series unavailable")
+    if market["district"] != request.district:
+        raise HTTPException(422, "Market and yield districts must match")
+    if not experiment_path.is_file():
+        raise HTTPException(
+            503,
+            "Integrated forecast unavailable: no leakage-audited yield/supply versus price experiment is published.",
+        )
+    raise HTTPException(
+        503,
+        "Integrated forecast unavailable: the available experiment artifact is not a validated serving model.",
+    )
+
+
+def price_markets() -> dict:
+    snapshot = price_snapshot()
+    return {
+        "source_mode": snapshot["source_mode"],
+        "as_of": snapshot["as_of"],
+        "markets": [{
+            key: market[key] for key in
+            ("id", "state", "district", "name", "crop", "variety", "last_report")
+        } for market in snapshot["markets"]],
+    }
+
+
+def price_history(market_id: str) -> dict:
+    snapshot = archive_snapshot()
+    if snapshot.get("source_mode") == "unavailable":
+        raise HTTPException(503, "No historical market price archive is available")
+    for market in snapshot.get("markets", []):
+        if market["id"] == market_id:
+            return {
+                "source_mode": "historical",
+                "source": snapshot.get("source"),
+                "unit": snapshot.get("unit"),
+                "market": market["name"],
+                "district": market["district"],
+                "commodity": market["crop"],
+                "variety": market["variety"],
+                "observations": market["history"],
+            }
+    raise HTTPException(404, "Historical market series unavailable")
+
+
+def model_info() -> dict:
+    snapshot = price_snapshot()
+    return {
+        "yield": {
+            "model_name": METADATA["selected_model"],
+            "model_version": METADATA["model_version"],
+            "dataset_rows": METADATA["dataset_rows_total"],
+            "dataset_year_range": METADATA["dataset_year_range"],
+            "training_years": METADATA["eval_train_years"],
+            "test_years": METADATA["eval_test_years"],
+            "test_metrics": METADATA["test_metrics_2013_2017"],
+        },
+        "price": {
+            "source_mode": snapshot["source_mode"],
+            "model_version": snapshot.get("model_version"),
+            "as_of": snapshot.get("as_of"),
+            "market_series": len(snapshot["markets"]),
+        },
+    }
+
+
+def yield_explainability() -> dict:
+    path = YIELD_DIR / "explainability/shap_feature_importance.csv"
+    if not path.is_file():
+        raise HTTPException(503, "The global yield SHAP artifact is unavailable")
+    frame = pd.read_csv(path)
+    required = {"feature", "mean_abs_shap_kg_ha", "rf_impurity_importance"}
+    if not required.issubset(frame.columns):
+        raise HTTPException(503, "The global yield SHAP artifact has an unsupported format")
+    return {
+        "model_name": METADATA["selected_model"],
+        "model_version": METADATA["model_version"],
+        "scope": "Global SHAP values for the residual Random Forest stage; not a local explanation.",
+        "unit": "kg/ha residual contribution",
+        "features": [{
+            "feature": row.feature,
+            "mean_abs_shap_kg_ha": float(row.mean_abs_shap_kg_ha),
+            "rf_impurity_importance": float(row.rf_impurity_importance),
+        } for row in frame.itertuples(index=False)],
     }
 
 

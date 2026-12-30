@@ -29,7 +29,7 @@ Open [CropCast](http://127.0.0.1:8000/) or [API documentation](http://127.0.0.1:
 
 ## Real market data
 
-The local CEDA / AGMARKNET export contains 946 valid Haryana wheat price reports dated 19 April through 23 September 2025. Historical Trends displays these observations. The available data is old and sparse. The dashboard hides synthetic forecasts and marks market forecasts unavailable until a supported snapshot exists.
+Repository documentation describes a CEDA / AGMARKNET export with 946 Haryana wheat price reports dated 19 April through 23 September 2025, but that raw CSV is not present in this checkout. The figure is therefore not verified against a local dataset here, and no market history or forecast snapshot is bundled. Market forecasts remain unavailable until a genuine, authorized export is refreshed and passes the validation/backtest gates.
 
 Train the exploratory pooled XGBoost models on the real export
 
@@ -38,7 +38,9 @@ Train the exploratory pooled XGBoost models on the real export
 .\.venv\Scripts\python.exe -m ml.price_prediction.audit_archive
 ```
 
-The experiment writes models and holdout metrics under `artifacts/price_prediction/`. The last-observed baseline outperformed XGBoost on all three holdouts. The 30-day test contains ten labels. These results do not support publishing current predictions.
+The experiment writes models and holdout metrics under `artifacts/price_prediction/`. Existing project notes report that the last-observed baseline outperformed XGBoost on all three holdouts, with only ten labels in the 30-day test. The raw export and generated price artifacts are absent from this checkout, so those results cannot be reproduced here and do not support publishing current predictions.
+
+The paired price-only versus yield-augmented experiment is available with `python -m ml.price_prediction.integrated`. It requires market reports and yield rows with point-in-time `available_at` timestamps; the CEDA export and processed yield panel in this checkout do not meet that contract, so no integrated metric or forecast is published.
 
 ## Refresh AGMARKNET
 
@@ -59,8 +61,12 @@ The worker fetches reported prices, updates the archive and trains exploratory m
 
 This fetches seven-day Open-Meteo forecasts for supported districts. Cached forecasts expire after twelve hours. The public endpoint is subject to [non-commercial terms](https://open-meteo.com/en/terms).
 
+## MySQL schema
+
+Set `DATABASE_URL` to a reachable MySQL database, then apply the checked-in initial schema once with `python -m backend.migrate`. The migration runner records its version and checksum and safely skips an unchanged applied migration. It does not update an existing migration; schema changes require a new versioned migration.
+
 ## Project documentation
 
-[Technical blueprint](docs/blueprint.md) · [Data sources](docs/data-sources.md) · [Roadmap](docs/roadmap.md) · [MySQL schema](backend/schema.mysql.sql)
+[Technical blueprint](docs/blueprint.md) · [Data sources](docs/data-sources.md) · [API](docs/API_DOCUMENTATION.md) · [Repository audit](docs/repository-audit.md) · [Roadmap](docs/roadmap.md) · [MySQL schema](backend/schema.mysql.sql)
 
 Run API checks with `python -m unittest discover -s tests -v` from the activated environment. Docker and Azure configuration are included for staging. Live market ingestion requires configured credentials.

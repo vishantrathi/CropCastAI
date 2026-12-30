@@ -80,6 +80,28 @@ def market(market_id: Annotated[str, Query(max_length=300)]):
     return services.get_market(market_id)
 
 
+@app.get(api + "/price/markets")
+def price_markets():
+    return services.price_markets()
+
+
+@app.get(api + "/price/history")
+def price_history(market_id: Annotated[str, Query(min_length=1, max_length=300)]):
+    return services.price_history(market_id)
+
+
+@app.post(api + "/price/forecast")
+def price_forecast(request: services.PriceForecastInputs):
+    result = services.forecast_price(request)
+    storage.audit("price_forecast", result)
+    return result
+
+
+@app.post(api + "/integrated/forecast")
+def integrated_forecast(request: services.IntegratedForecastInputs):
+    return services.integrated_forecast(request)
+
+
 @app.get(api + "/market/sell-windows")
 def sell_windows(market_id: Annotated[str, Query(max_length=300)],
                  current_offer_inr_q: Annotated[float, Query(gt=0, le=10_000_000)],
@@ -131,6 +153,21 @@ def chat(request: workflow.ChatInput):
 @app.get(api + "/performance")
 def performance():
     return services.performance()
+
+
+@app.get(api + "/models/info")
+def model_info():
+    return services.model_info()
+
+
+@app.get(api + "/models/explainability")
+def explainability():
+    return services.yield_explainability()
+
+
+@app.post(api + "/models/explainability/local")
+def local_explainability(request: services.YieldInputs):
+    return services.local_yield_explainability(request)
 
 
 dist = services.ROOT / "frontend/dist"

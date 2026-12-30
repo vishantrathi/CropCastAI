@@ -16,6 +16,7 @@ DEFAULT_OUTPUT = ROOT / "artifacts/price_prediction/snapshot.json"
 HORIZONS = (7, 15, 30)
 KEY = ["state_name", "district_name", "market_id", "market_name", "cmdty", "variety"]
 FEATURES = ["last", "lag7", "lag30", "median7", "median30", "gap", "year_sin", "year_cos"]
+MODEL_VERSION = "price_v1.0.0"
 
 
 def load_prices(path: Path) -> pd.DataFrame:
@@ -57,10 +58,13 @@ def daily_features(observed: pd.Series, end: pd.Timestamp) -> pd.DataFrame:
 
 def measure(frame: pd.DataFrame, forecast: np.ndarray, radius: float) -> dict:
     errors = forecast - frame.target.to_numpy()
+    denominator = np.abs(forecast) + np.abs(frame.target.to_numpy())
+    smape = np.divide(2 * np.abs(errors), denominator, out=np.zeros_like(errors), where=denominator > 0)
     return {
         "n": len(frame),
         "mae": round(float(np.abs(errors).mean()), 2),
         "rmse": round(float(np.sqrt(np.square(errors).mean())), 2),
+        "smape_pct": round(float(100 * smape.mean()), 2),
         "wape_pct": round(float(100 * np.abs(errors).sum() / frame.target.sum()), 2),
         "direction_pct": round(float(100 * (np.sign(forecast - frame["last"]) ==
                                                np.sign(frame.target - frame["last"])).mean()), 2),
@@ -131,6 +135,8 @@ def build_snapshot(prices: pd.DataFrame, source_mode: str) -> dict:
             market = markets.setdefault(series_id, {
                 "id": series_id, "state": state, "district": district, "name": name,
                 "crop": crop, "variety": variety, "last_report": group.t.max().date().isoformat(),
+                "coverage_start": group.t.min().date().isoformat(),
+                "observation_count": len(group),
                 "history": [{"date": day.date().isoformat(), "price": float(price)}
                             for day, price in group.loc[group.t >= cutoff - pd.Timedelta(days=365),
                                                         ["t", "p_modal"]].itertuples(index=False, name=None)],
@@ -145,7 +151,8 @@ def build_snapshot(prices: pd.DataFrame, source_mode: str) -> dict:
             })
 
     return {
-        "source_mode": source_mode, "as_of": cutoff.date().isoformat(), "unit": "INR/quintal",
+        "source_mode": source_mode, "model_version": MODEL_VERSION,
+        "as_of": cutoff.date().isoformat(), "unit": "INR/quintal",
         "source": "CEDA / AGMARKNET",
         "splits": {"train_through": str(train_end.date()), "validation_through": str(validation_end.date()),
                    "calibration_through": str(calibration_end.date()), "test_through": str(cutoff.date())},
