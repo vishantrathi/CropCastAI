@@ -17,3 +17,13 @@ stages:
       - datasets/raw/haryana_wheat_prices_ceda.csv
     outs:
       - artifacts/price_prediction/archive.json
+  integrated_price:
+    cmd: python -m ml.price_prediction.integrated
+    deps:
+      - ml/price_prediction/integrated.py
+      - ml/price_prediction/train.py
+      - datasets/raw/haryana_wheat_prices_ceda.csv
+      - datasets/processed/haryana_wheat_yield_with_weather.csv
+    outs:
+      - artifacts/price_prediction/integrated_experiment.json
+      - artifacts/price_prediction/integrated_models.joblib
